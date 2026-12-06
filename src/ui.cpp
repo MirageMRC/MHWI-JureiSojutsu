@@ -757,9 +757,7 @@ void PageSettings(Model& m)
 
     Section("操控");
     if (ToggleRow("##aim", "自动瞄准最近的猎人", &c.autoAim)) m.reqSave = true;
-    // 预输入窗口：短招全程有效，长招只认最后这么久；0 = 关闭
-    if (SliderRow("##pi", "预输入窗口", &c.preInput, 0.0f, 1.0f, false, "%.2f 秒", "%.2f")) m.reqSave = true;
-    if (c.preInput <= 0) Text(fReg, szSmall, kFaint, "0 = 关闭预输入：只在动作结束的瞬间按才算数");
+    // 预输入：每个动作最多收一次，按住不放会一直连发同一招（没有可调项）
 
     Section("快捷键");
     ChipHeader("手柄", "键盘");
