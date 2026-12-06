@@ -175,8 +175,16 @@ bool IsDead(const std::string& n) { return Has(n, "_DIE"); }
 // 受击反应：硬直、倒地、骑乘、抓钩、死亡（放完等它做完再接手；这期间按的键不缓存，见 Queueable）
 bool Reaction(const std::string& n) { return Has(n, "DAMAGE") || Has(n, "RIDE") || IsDead(n); }
 
-// 这一下按的键能不能当预输入存下来：受击期间不存（那期间按的会在几秒后才冒出来）
-bool Queueable(const std::string& n) { return !Reaction(n); }
+// 这一下按的键能不能收：受击期间不收；只在招式后半段内按才算
+// 循环段没有可信的总帧数，用 LoopTime 估计进度，过了半程才算
+bool Queueable(const std::string& n, float frame, float end, double now)
+{
+    if (Reaction(n)) return false;
+    if (IsLoop(n)) return now - g_curSince >= (double)Cfg()->loopTime * 0.5;
+    if (end <= 0) return false;
+    const float total = end / 60.0f;
+    return (end - frame) / 60.0f <= total * 0.5f;
+}
 
 const int kIdle[3] = {1, 2, 3};
 const int kWalk[3] = {9, 10, 0};   // 飞行移动用的动作在配置里（FlyMove）
@@ -748,11 +756,11 @@ bool OnThink(std::uintptr_t m)
             g_stanceShown = Table();
             Log("操控：%s", g_high ? "切换为高台招式" : "切换为两足招式");
         } else if (g_run.active || !(finished || Interruptible(name))) {
-            // 出招途中按的下一招：每个动作最多只收一次，多按的忽略
-            if (!Queueable(name)) {
+            // 出招途中按的下一招：只在招式后半段收，且每个动作最多收一次
+            if (!Queueable(name, frame, end, now)) {
                 if (g_queuedLogs < 100) {
                     ++g_queuedLogs;
-                    Log("操控：%s 途中按的 %s 不缓存（正在受击）", name.c_str(), b->label.c_str());
+                    Log("操控：%s 途中按的 %s 不缓存（受击中，或者还在前半段）", name.c_str(), b->label.c_str());
                 }
             } else if (!g_queued.empty()) {
                 if (g_queuedLogs < 100) {
