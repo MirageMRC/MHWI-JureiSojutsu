@@ -224,7 +224,10 @@ bool ToggleRow(const char* id, const char* label, bool* v, bool dim = false)
 }
 
 // 滑条行：左边文字，右边滑条（手柄选中后左右调）
-bool SliderRow(const char* id, const char* label, float* v, float lo, float hi, bool focus = false, const char* fmt = "%.0f")
+// sliderFmt 是给 ImGui 滑条本身的格式：它会按这个格式的小数位把值取整，
+// 所以小数类的字段（比如预输入窗口 0.35 秒）必须传带小数位的格式，否则只能拖出整数。
+bool SliderRow(const char* id, const char* label, float* v, float lo, float hi, bool focus = false,
+               const char* fmt = "%.0f", const char* sliderFmt = "%.0f")
 {
     const float w = ImGui::GetContentRegionAvail().x;
     const ImVec2 p = ImGui::GetCursorScreenPos();
@@ -237,7 +240,7 @@ bool SliderRow(const char* id, const char* label, float* v, float lo, float hi, 
     ImGui::PushFont(fReg, szBody);
     // 数值画在滑条左边：画在滑条正中的话，滑块停在中间（0）时会把它盖住
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
-    const bool changed = ImGui::SliderFloat(id, v, lo, hi, "%.0f", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
+    const bool changed = ImGui::SliderFloat(id, v, lo, hi, sliderFmt, ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
     ImGui::PopStyleColor();
     if (focus) FocusDefault();   // 要在滑条刚画完时拿：后面的 Dummy 没有 ID
     ImGui::PopFont();
@@ -746,7 +749,8 @@ void PageSettings(Model& m)
     Section("操控");
     if (ToggleRow("##aim", "自动瞄准最近的猎人", &c.autoAim)) m.reqSave = true;
     // 预输入窗口：招式打完前这么久内按的下一招才认（0 = 关闭）。按着不放的键不受这个限制
-    if (SliderRow("##ib", "预输入窗口", &c.inputBuffer, 0.0f, 0.6f, false, "%.2f 秒")) m.reqSave = true;
+    // 0.001 的精度 = 1 毫秒一格，可以细调
+    if (SliderRow("##ib", "预输入窗口", &c.inputBuffer, 0.0f, 0.6f, false, "%.3f 秒", "%.3f")) m.reqSave = true;
     if (c.inputBuffer <= 0) Text(fReg, szSmall, kFaint, "0 = 关闭预输入：只在动作结束的瞬间按才算数");
 
     Section("快捷键");
