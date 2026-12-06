@@ -42,7 +42,7 @@ struct Config {
     float aimDistance = 3000;    // 招式瞄准点在前方多远
     bool autoAim = true;         // 招式自动瞄准最近的猎人（不含自己）
     float loopTime = 2.5f;       // 循环段（龙车冲刺等）最多持续多久（秒）
-    bool preInput = true;        // 预输入：出招途中在招式后半段按的下一招，招式结束时自动接上
+    float preInput = 0.5f;       // 预输入窗口（秒）：短招全程有效，长招只认最后这么久；0 = 关闭
     float earForward = 1500;     // 听者（耳朵）在黑龙前方多远（靠近头）
     float earHeight = 1000;      // 听者离地多高
     int flyMove = 12;            // 飞行时推摇杆用的移动动作（12 = 飞天调位；0 = 只原地转向）

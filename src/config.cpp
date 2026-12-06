@@ -32,7 +32,7 @@ const char* const kDefault =
     "AutoAim = 1           ; 自动瞄准最近的猎人（0 = 朝摇杆或镜头方向）\r\n"
     "AimDistance = 3000    ; 招式瞄准距离\r\n"
     "LoopTime = 2.5        ; 龙车等持续动作的时长（秒）\r\n"
-    "PreInput = 1          ; 预输入：出招途中在招式后半段按的下一招，结束时自动接上\r\n"
+    "PreInput = 0.5        ; 预输入窗口（秒）：短招全程有效，长招只认最后这段时间；0 = 关闭\r\n"
     "EarForward = 1500     ; 听声音的位置：黑龙前方多远\r\n"
     "EarHeight = 1000      ; 听声音的位置：离地多高\r\n"
     "SoundBoost = 200      ; 操控时声音放大（100 = 不放大）\r\n"
@@ -386,8 +386,8 @@ bool ParseConfig(const std::string& text, Config& c, std::string& err)
             else if (k == "AimDistance") out.aimDistance = f;
             else if (k == "AutoAim") out.autoAim = on;
             else if (k == "LoopTime") out.loopTime = f;
-            else if (k == "PreInput") out.preInput = on;
-            else if (k == "InputBuffer") out.preInput = f > 0;   // 老配置：窗口是秒数，>0 就是开着
+            else if (k == "PreInput") out.preInput = f;
+            else if (k == "InputBuffer") out.preInput = f;   // 老配置：同一个意思
             else if (k == "EarForward") out.earForward = f;
             else if (k == "EarHeight") out.earHeight = f;
             else if (k == "SoundBoost") out.soundBoost = f;
@@ -502,7 +502,7 @@ std::string ConfigText(const Config& c)
     kvLine("AutoAim", c.autoAim ? "1" : "0", "自动瞄准最近的猎人（0 = 朝摇杆或镜头方向）");
     kvLine("AimDistance", Num(c.aimDistance), "招式瞄准距离");
     kvLine("LoopTime", Num(c.loopTime), "龙车等持续动作的时长（秒）");
-    kvLine("PreInput", c.preInput ? "1" : "0", "预输入：出招途中在招式后半段按的下一招，结束时自动接上");
+    kvLine("PreInput", Num(c.preInput), "预输入窗口（秒）：短招全程有效，长招只认最后这段时间；0 = 关闭");
     kvLine("EarForward", Num(c.earForward), "听声音的位置：黑龙前方多远");
     kvLine("EarHeight", Num(c.earHeight), "听声音的位置：离地多高");
     kvLine("SoundBoost", Num(c.soundBoost), "操控时声音放大（100 = 不放大）");

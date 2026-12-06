@@ -180,20 +180,24 @@ bool Reaction(const std::string& n) { return Has(n, "DAMAGE") || Has(n, "RIDE") 
 // 这一下按的键能不能当预输入存下来：关掉预输入不存，受击期间不存；循环段没有可信的总帧数，照存
 bool Queueable(const Config& c, const std::string& n, float end)
 {
-    if (!c.preInput) return false;
+    if (c.preInput <= 0) return false;                 // 0 = 关闭预输入
     if (Reaction(n)) return false;
     if (IsLoop(n)) return true;
     return end > 0;                                    // 读不到动画层
 }
 
-// 预输入窗口 = 这一招的后半段（循环段没有总帧数，按 LoopTime 折半）
+// 预输入窗口：招式总长比设定值短就全程有效，比它长就只认最后这么久。
+// 循环段没有总帧数，直接用设定值（按 LoopTime 封顶）。
 double PreWindow(const Config& c, const std::string& n, float end)
 {
-    if (IsLoop(n)) return (double)c.loopTime * 0.5;
-    return end > 0 ? (double)end / 60.0 * 0.5 : 0.0;
+    const double set = (double)c.preInput;
+    if (set <= 0) return 0.0;
+    if (IsLoop(n)) return std::fmin(set, (double)c.loopTime);
+    if (end <= 0) return set;
+    return std::fmin(set, (double)end / 60.0);
 }
 
-// 兑现：按下的时刻离这一招结束不超过后半段
+// 兑现：按下的时刻离这一招结束不超过窗口
 bool KeepQueued(double age, double win) { return age <= win; }
 
 const int kIdle[3] = {1, 2, 3};
