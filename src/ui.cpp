@@ -745,6 +745,9 @@ void PageSettings(Model& m)
 
     Section("操控");
     if (ToggleRow("##aim", "自动瞄准最近的猎人", &c.autoAim)) m.reqSave = true;
+    // 预输入窗口：招式打完前这么久内按的下一招才认（0 = 关闭）。按着不放的键不受这个限制
+    if (SliderRow("##ib", "预输入窗口", &c.inputBuffer, 0.0f, 0.6f, false, "%.2f 秒")) m.reqSave = true;
+    if (c.inputBuffer <= 0) Text(fReg, szSmall, kFaint, "0 = 关闭预输入：只在动作结束的瞬间按才算数");
 
     Section("快捷键");
     ChipHeader("手柄", "键盘");
