@@ -533,6 +533,15 @@ void PageMoves(Model& m)
         ChipRow(m, "mv" + std::to_string(st) + label, label.c_str(), kCapMovePad, first.spec.empty() ? std::string() : ComboText(first.spec, c.psButtons),
                 kCapMoveKey, keys::Text(first.keys), applyPad, applyKey, true, false);
     }
+    ImGui::Dummy(ImVec2(0, 10 * S));
+    // 键位改乱了：一键恢复成默认配置里的按键（四张招式表一起恢复）
+    if (PillButton("##mvreset", "恢复默认按键", ImGui::GetContentRegionAvail().x, 44 * S, kSecondary)) {
+        const Config& d = DefaultConfig();
+        for (int s = 0; s < kTables; ++s) c.keys[s] = d.keys[s];
+        EndCapture();                   // 录键录到一半也停掉
+        RefreshBindings(c);
+        m.reqSave = true;
+    }
     CaptureHint();
 }
 
@@ -748,10 +757,8 @@ void PageSettings(Model& m)
 
     Section("操控");
     if (ToggleRow("##aim", "自动瞄准最近的猎人", &c.autoAim)) m.reqSave = true;
-    // 预输入窗口：招式打完前这么久内按的下一招才认（0 = 关闭）。按着不放的键不受这个限制
-    // 0.001 的精度 = 1 毫秒一格，可以细调
-    if (SliderRow("##ib", "预输入窗口", &c.inputBuffer, 0.0f, 0.6f, false, "%.3f 秒", "%.3f")) m.reqSave = true;
-    if (c.inputBuffer <= 0) Text(fReg, szSmall, kFaint, "0 = 关闭预输入：只在动作结束的瞬间按才算数");
+    // 预输入：出招途中在招式后半段按的下一招，招式结束时自动接上
+    if (ToggleRow("##pi", "预输入（招式后半段内按的键）", &c.preInput)) m.reqSave = true;
 
     Section("快捷键");
     ChipHeader("手柄", "键盘");

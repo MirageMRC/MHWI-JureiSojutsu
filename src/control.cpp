@@ -72,12 +72,16 @@ struct Run {
     double segStart = 0;
 };
 Run g_run;
-std::vector<int> g_queued;            // 出招途中按下的下一招
+std::vector<int> g_queued;            // 出招途中按下的下一招（松手变招用）
 bool g_queuedEnrage = false;
 double g_queuedAt = 0;                // 这条预输入是什么时候按的
-unsigned g_queuedCombo = 0;           // 预输入对应的手柄组合（兑现时看还按不按着）
-std::vector<int> g_queuedKeys;        // 预输入对应的键鼠按键（同上）
+unsigned g_queuedCombo = 0;           // 预输入对应的手柄组合
+std::vector<int> g_queuedKeys;        // 预输入对应的键鼠按键
 int g_queuedLogs = 0;                 // 预输入相关日志限流
+// 按住连发：记住这一招是从哪个键放出来的，动作结束时还按着就再放一次
+std::vector<int> g_holdSeq;
+unsigned g_holdCombo = 0;
+std::vector<int> g_holdKeys;
 int g_waitFor = -1;                   // 刚发起、还没生效的动作
 double g_waitSince = 0;
 float g_lastFrame = -1;
@@ -94,6 +98,14 @@ void ClearQueue()
     g_queuedAt = 0;
     g_queuedCombo = 0;
     g_queuedKeys.clear();
+}
+
+// 清掉「按住连发」记的键：被打断、停止操控时用
+void ClearHold()
+{
+    g_holdSeq.clear();
+    g_holdCombo = 0;
+    g_holdKeys.clear();
 }
 
 double Now()
@@ -165,23 +177,24 @@ bool IsDead(const std::string& n) { return Has(n, "_DIE"); }
 // 受击反应：硬直、倒地、骑乘、抓钩、死亡（放完等它做完再接手；这期间按的键不缓存，见 Queueable）
 bool Reaction(const std::string& n) { return Has(n, "DAMAGE") || Has(n, "RIDE") || IsDead(n); }
 
-// 这一下按的键能不能当预输入存下来：反应态（硬直、倒地、骑乘）不存，
-// 太短的招式也不存（末尾窗口占了大半，双击必然误触）。循环段没有可信的总帧数，照存，兑现时再按时间判断
+// 这一下按的键能不能当预输入存下来：关掉预输入不存，受击期间不存；循环段没有可信的总帧数，照存
 bool Queueable(const Config& c, const std::string& n, float end)
 {
-    if (c.inputBuffer <= 0) return false;                // 0 = 关闭预输入
+    if (!c.preInput) return false;
     if (Reaction(n)) return false;
     if (IsLoop(n)) return true;
-    if (end <= 0) return false;                          // 读不到动画层
-    return end / 60.0f >= c.inputBuffer + 0.15f;         // 招式总长还不够一个窗口 + 余量
+    return end > 0;                                    // 读不到动画层
 }
 
-// 兑现时：还按着就算数（提前按、一直按着等）；松开了的只有窗口内才算数
-bool KeepQueued(const Config& c, double age, bool held)
+// 预输入窗口 = 这一招的后半段（循环段没有总帧数，按 LoopTime 折半）
+double PreWindow(const Config& c, const std::string& n, float end)
 {
-    if (c.inputBuffer <= 0) return false;
-    return held || age <= c.inputBuffer;
+    if (IsLoop(n)) return (double)c.loopTime * 0.5;
+    return end > 0 ? (double)end / 60.0 * 0.5 : 0.0;
 }
+
+// 兑现：按下的时刻离这一招结束不超过后半段
+bool KeepQueued(double age, double win) { return age <= win; }
 
 const int kIdle[3] = {1, 2, 3};
 const int kWalk[3] = {9, 10, 0};   // 飞行移动用的动作在配置里（FlyMove）
@@ -342,6 +355,26 @@ void StartRun(std::uintptr_t m, std::vector<int> seq, bool enrage = false)
     if (enrage) Enrage(m);
 }
 
+// 按住连发：动作结束时触发这一招的键还按着，就再放一次
+bool HoldHeld(unsigned combo, const std::vector<int>& ks, const pad::State& ps)
+{
+    if (combo && (ps.held & combo) == combo) return true;
+    for (int vk : ks)
+        if (keys::Held(vk)) return true;
+    return false;
+}
+
+void StartHold(std::uintptr_t m)
+{
+    if (g_holdSeq.empty()) return;
+    if (NeedStance(g_holdSeq[0]) != g_stance) {   // 姿态变了，不再连发
+        ClearHold();
+        return;
+    }
+    const std::vector<int> q = g_holdSeq;
+    StartRun(m, q, false);
+}
+
 // 这一条键位现在能不能用：阶段、怒
 bool Usable(const Binding& b)
 {
@@ -452,6 +485,7 @@ void SetPaused(bool paused)
     if (g_paused.exchange(paused) == paused) return;
     std::lock_guard<std::recursive_timed_mutex> lk(g_mx);
     ClearQueue();
+    ClearHold();
     Log(paused ? "操控：菜单已打开，暂停" : "操控：菜单已关闭，继续");
 }
 
@@ -481,6 +515,7 @@ bool Start(std::uintptr_t m, std::string& err)
     g_stance = AfterStance(Name(cur), kL2);
     g_run = Run();
     ClearQueue();
+    ClearHold();
     g_queuedLogs = 0;
     g_waitFor = -1;
     g_lastFrame = -1;
@@ -527,6 +562,7 @@ void Stop()
     }
     g_run = Run();
     ClearQueue();
+    ClearHold();
     Log("操控：停止");
 }
 
@@ -568,6 +604,7 @@ void HandleLaunches(double now)
             Log("操控：放行 AI 动作 %d（%s）", e.id, n.c_str());
             g_run.active = false;
             ClearQueue();
+            ClearHold();
             g_waitFor = -1;
             g_specialWait = e.id;
             g_specialSince = now;
@@ -578,6 +615,7 @@ void HandleLaunches(double now)
         if (!Reaction(n)) continue;
         g_run.active = false;
         ClearQueue();
+        ClearHold();
         g_waitFor = -1;
     }
 }
@@ -653,6 +691,7 @@ bool OnThink(std::uintptr_t m)
     if (special && !finished) {
         g_run.active = false;
         ClearQueue();
+        ClearHold();
         pad::TakePressed();
         keys::TakePressed();
         return true;
@@ -727,12 +766,11 @@ bool OnThink(std::uintptr_t m)
             g_stanceShown = Table();
             Log("操控：%s", g_high ? "切换为高台招式" : "切换为两足招式");
         } else if (g_run.active || !(finished || Interruptible(name))) {
-            // 出招途中按的下一招：只存最后一小段里按的（或者按着不放的，兑现时判断，见 KeepQueued）
+            // 出招途中按的下一招：先存着，招式结束时看按在不在后半段（见 KeepQueued）
             if (!Queueable(*cfg, name, end)) {
                 if (g_queuedLogs < 100) {
                     ++g_queuedLogs;
-                    Log("操控：%s 途中按的 %s 不缓存（本招 %.2f 秒，窗口 %.2f 秒）", name.c_str(), b->label.c_str(),
-                        end > 0 ? end / 60.0f : 0.0f, cfg->inputBuffer);
+                    Log("操控：%s 途中按的 %s 不缓存（预输入关着，或者正在受击）", name.c_str(), b->label.c_str());
                 }
             } else {
                 if (!g_queued.empty() && g_queued != b->seq) Log("操控：预输入 %s，已覆盖上一条", b->label.c_str());
@@ -743,6 +781,9 @@ bool OnThink(std::uintptr_t m)
                 g_queuedKeys = b->keys;
             }
         } else {
+            g_holdSeq = b->seq;            // 记住这招的键：还按着就自动连发
+            g_holdCombo = b->combo;
+            g_holdKeys = b->keys;
             StartRun(m, b->seq, b->enrage);
             return true;
         }
@@ -772,21 +813,33 @@ bool OnThink(std::uintptr_t m)
     }
     if (!(finished || Interruptible(name))) return true;   // 受击、倒地等：等它做完
 
+    // 松手后的变招：只有按在这一招后半段里的才算
     if (!g_queued.empty()) {
         const double age = now - g_queuedAt;
-        bool held = g_queuedCombo && (ps.held & g_queuedCombo) == g_queuedCombo;
-        for (int vk : g_queuedKeys) held = held || keys::Held(vk);
-        if (!KeepQueued(*cfg, age, held)) {   // 很早按的、已经松开了：是手滑/双击，丢掉
-            if (g_queuedLogs < 100) { ++g_queuedLogs; Log("操控：预输入是 %.2f 秒前按的、已经松开，丢弃", age); }
-            ClearQueue();
-        } else {
-            std::vector<int> q;
-            q.swap(g_queued);
-            const bool enrage = g_queuedEnrage;
-            ClearQueue();
+        const double win = PreWindow(*cfg, name, end);
+        std::vector<int> q;
+        q.swap(g_queued);
+        const bool enrage = g_queuedEnrage;
+        const unsigned combo = g_queuedCombo;
+        const std::vector<int> ks = g_queuedKeys;
+        ClearQueue();
+        if (KeepQueued(age, win)) {
+            g_holdSeq = q;                 // 接上的这招也参与「按住连发」
+            g_holdCombo = combo;
+            g_holdKeys = ks;
             StartRun(m, q, enrage);
             return true;
         }
+        if (g_queuedLogs < 100) {
+            ++g_queuedLogs;
+            Log("操控：预输入是 %.2f 秒前按的（窗口 %.2f 秒），丢弃", age, win);
+        }
+    }
+
+    // 按住不放：动作结束时这个键还按着，就接着放同一招
+    if (!g_holdSeq.empty() && HoldHeld(g_holdCombo, g_holdKeys, ps)) {
+        StartHold(m);
+        return true;
     }
 
     // 走路 / 待机
